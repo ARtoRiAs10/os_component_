@@ -17,7 +17,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libcap-dev libpcap-dev dosfstools e2fsprogs
       - name: Build all userspace C projects (-Werror)
         run: bash os_projects/build_all.sh
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
