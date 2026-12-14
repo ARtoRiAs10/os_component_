@@ -737,9 +737,9 @@ static uint8_t builtin_wasm[] = {
     0x60,0x04,0x7f,0x7f,0x7f,0x7f,0x01,0x7f,  /* (i32 i32 i32 i32)->i32 */
     0x60,0x00,0x00,      /* () -> () */
     /* import section */
-    0x02,0x22,           /* section 2, size 34 (was 39) */
+    0x02,0x23,           /* section 2, size 35 (was 39; mod name is 22 chars, not 21) */
     0x01,                /* 1 import */
-    0x15,                /* mod len 21 */
+    0x16,                /* mod len 22 */
     'w','a','s','i','_','s','n','a','p','s','h','o','t','_','p','r','e','v','i','e','w','1',
     /* name */
     0x08,                /* name len 8 */
