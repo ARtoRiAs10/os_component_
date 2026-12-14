@@ -12,6 +12,7 @@
  */
 
 #include <stdio.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -221,7 +222,7 @@ static void check_known_hooks(void) {
                 if (last_addr && addr < last_addr - 0x100000) {
                     char msg[128];
                     snprintf(msg, sizeof(msg),
-                             "'%s' address 0x%lx looks anomalous", name, addr);
+                             "'%.60s' address 0x%lx looks anomalous", name, addr);
                     alert(msg); anomalies++;
                 }
             }
@@ -263,12 +264,12 @@ static void check_sysfs_modules(void) {
     int discrepancies = 0;
     for (int i = 0; i < nmod; i++) {
         char path[256];
-        snprintf(path, sizeof(path), "/sys/module/%s", mods[i].name);
+        snprintf(path, sizeof(path), "/sys/module/%.240s", mods[i].name);
         struct stat st;
         if (stat(path, &st) != 0) {
-            char msg[128];
+            char msg[192];
             snprintf(msg, sizeof(msg),
-                     "Module '%s' in /proc/modules but NOT in /sys/module!",
+                     "Module '%.100s' in /proc/modules but NOT in /sys/module!",
                      mods[i].name);
             alert(msg); discrepancies++;
         }

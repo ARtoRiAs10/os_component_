@@ -19,7 +19,12 @@ Usage:
   python3 src/unikernel_builder.py --demo
 """
 
-import os, sys, re, subprocess, shutil, argparse, textwrap, struct, tempfile
+import argparse
+import os
+import re
+import subprocess
+import tempfile
+import textwrap
 
 # ─── Driver catalog ─────────────────────────────────────────────
 DRIVERS = {
@@ -53,7 +58,7 @@ static void serial_write(const char *s, int n) {
         serial_putchar(s[i]);
     }
 }
-"""
+""",
     },
     "net": {
         "desc": "Virtio network driver (MMIO)",
@@ -68,7 +73,7 @@ static void net_init(void) {
 }
 static int net_send(const void *buf, int len) { (void)buf; (void)len; return len; }
 static int net_recv(void *buf, int len)       { (void)buf; (void)len; return 0; }
-"""
+""",
     },
     "timer": {
         "desc": "PIT/APIC timer",
@@ -86,7 +91,7 @@ static void msleep(unsigned ms) {
     unsigned long long target = ticks + ms/10;
     while (ticks < target) __asm__ volatile("hlt");
 }
-"""
+""",
     },
     "disk": {
         "desc": "Virtio block device",
@@ -100,7 +105,7 @@ static int disk_read_sector(unsigned long lba, void *buf) {
 static int disk_write_sector(unsigned long lba, const void *buf) {
     (void)lba; (void)buf; return 0;
 }
-"""
+""",
     },
 }
 
@@ -148,7 +153,8 @@ int printf(const char *fmt, ...) {
 void *malloc(size_t n)         { (void)n; return NULL; } /* no heap in minimal mode */
 void  free(void *p)            { (void)p; }
 void *memset(void *d,int c,size_t n) { char *p=d; while(n--)*p++=c; return d; }
-void *memcpy(void *d,const void*s,size_t n) { char *dd=d; const char*ss=s; while(n--)*dd++=*ss++; return d; }
+void *memcpy(void *d,const void*s,size_t n) { char *dd=d; const char*ss=s; while(n--)*dd++=*ss++; re
+    turn d; }
 size_t strlen(const char *s)   { size_t n=0; while(s[n])n++; return n; }
 int    strcmp(const char*a,const char*b) { while(*a&&*a==*b){a++;b++;} return *a-*b; }
 
@@ -173,18 +179,40 @@ void _uk_start(void) {
 }
 """
 
+
 # ─── Syscall auditor ────────────────────────────────────────────
 def audit_syscalls(src: str) -> set:
     """Scan C source for libc/syscall patterns → derive required drivers."""
     needed = set()
     patterns = {
-        "console": [r'\bprintf\b', r'\bputs\b', r'\bfprintf\b', r'\bwrite\s*\(',
-                    r'\bread\s*\(', r'\bfread\b', r'\bfwrite\b', r'\bgetchar\b'],
-        "net":     [r'\bsocket\s*\(', r'\bconnect\s*\(', r'\bsend\s*\(', r'\brecv\s*\(',
-                    r'\bbind\s*\(', r'\blisten\s*\(', r'\baccept\s*\('],
-        "disk":    [r'\bopen\s*\(', r'\bfopen\s*\(', r'\bfread\b', r'\bfwrite\b',
-                    r'\bfclose\b', r'\blseek\b'],
-        "timer":   [r'\bsleep\s*\(', r'\busleep\s*\(', r'\bnanosleep\b', r'\bclock_gettime\b'],
+        "console": [
+            r"\bprintf\b",
+            r"\bputs\b",
+            r"\bfprintf\b",
+            r"\bwrite\s*\(",
+            r"\bread\s*\(",
+            r"\bfread\b",
+            r"\bfwrite\b",
+            r"\bgetchar\b",
+        ],
+        "net": [
+            r"\bsocket\s*\(",
+            r"\bconnect\s*\(",
+            r"\bsend\s*\(",
+            r"\brecv\s*\(",
+            r"\bbind\s*\(",
+            r"\blisten\s*\(",
+            r"\baccept\s*\(",
+        ],
+        "disk": [
+            r"\bopen\s*\(",
+            r"\bfopen\s*\(",
+            r"\bfread\b",
+            r"\bfwrite\b",
+            r"\bfclose\b",
+            r"\blseek\b",
+        ],
+        "timer": [r"\bsleep\s*\(", r"\busleep\s*\(", r"\bnanosleep\b", r"\bclock_gettime\b"],
     }
     for driver, pats in patterns.items():
         for pat in pats:
@@ -192,8 +220,9 @@ def audit_syscalls(src: str) -> set:
                 needed.add(driver)
                 break
     if not needed:
-        needed.add("console")   # always need console
+        needed.add("console")  # always need console
     return needed
+
 
 # ─── Code generator ─────────────────────────────────────────────
 def generate_unikernel_c(app_src: str, drivers: set) -> str:
@@ -210,6 +239,7 @@ def generate_unikernel_c(app_src: str, drivers: set) -> str:
     parts.append("\n/* ── Application Code ─────────────── */\n")
     parts.append(app_src)
     return "\n".join(parts)
+
 
 # ─── Compiler ───────────────────────────────────────────────────
 def compile_unikernel(c_src: str, output: str, target_arch="x86_64") -> bool:
@@ -235,16 +265,22 @@ def compile_unikernel(c_src: str, output: str, target_arch="x86_64") -> bool:
 
     cmd = [
         "gcc",
-        "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
-        "-nostdlib", "-nostdinc",
-        "-m64", "-O2",
-        "-T", tmp_ld,
-        "-o", output,
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-nostdlib",
+        "-nostdinc",
+        "-m64",
+        "-O2",
+        "-T",
+        tmp_ld,
+        "-o",
+        output,
         tmp_c,
         "-lgcc",
     ]
     print(f"[COMPILE] {' '.join(cmd)}")
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True)  # noqa: S603 - fixed gcc argv list
     os.unlink(tmp_c)
     os.unlink(tmp_ld)
 
@@ -253,6 +289,7 @@ def compile_unikernel(c_src: str, output: str, target_arch="x86_64") -> bool:
         return False
     print(f"[OK] Compiled → {output}")
     return True
+
 
 # ─── QEMU launcher ──────────────────────────────────────────────
 def qemu_command(binary: str, drivers: set) -> str:
@@ -270,6 +307,7 @@ def qemu_command(binary: str, drivers: set) -> str:
         f"  -cpu host -enable-kvm \\\n"
         f"  {dev_str}"
     )
+
 
 # ─── Demo app ───────────────────────────────────────────────────
 DEMO_APP = r"""
@@ -289,13 +327,14 @@ int main(void) {
 }
 """
 
+
 # ─── Main ───────────────────────────────────────────────────────
 def main():
     parser = argparse.ArgumentParser(description="Unikernel Compiler")
-    parser.add_argument("--app",     help="Application C source file")
-    parser.add_argument("--output",  default="unikernel.elf", help="Output binary")
+    parser.add_argument("--app", help="Application C source file")
+    parser.add_argument("--output", default="unikernel.elf", help="Output binary")
     parser.add_argument("--drivers", help="Comma-separated driver list (console,net,disk,timer)")
-    parser.add_argument("--demo",    action="store_true", help="Build demo unikernel")
+    parser.add_argument("--demo", action="store_true", help="Build demo unikernel")
     parser.add_argument("--dry-run", action="store_true", help="Show generated code only")
     args = parser.parse_args()
 
@@ -312,7 +351,9 @@ def main():
             app_src = f.read()
         print(f"[INFO] Loaded app: {args.app} ({len(app_src)} bytes)\n")
     else:
-        print("Use --app <file.c> or --demo"); parser.print_help(); return
+        print("Use --app <file.c> or --demo")
+        parser.print_help()
+        return
 
     # Determine drivers
     if args.drivers:
@@ -332,16 +373,16 @@ def main():
     # Generate combined C
     print("── Code Generation ──────────────────────")
     c_src = generate_unikernel_c(app_src, drivers)
-    total_lines = c_src.count('\n')
+    total_lines = c_src.count("\n")
     print(f"  Generated {total_lines} lines of C")
 
     if args.dry_run:
         print("\n── Generated C (preview) ─────────────")
-        lines = c_src.split('\n')
+        lines = c_src.split("\n")
         for i, line in enumerate(lines[:60]):
-            print(f"  {i+1:3d}  {line}")
+            print(f"  {i + 1:3d}  {line}")
         if len(lines) > 60:
-            print(f"  ... ({len(lines)-60} more lines)")
+            print(f"  ... ({len(lines) - 60} more lines)")
         return
 
     # Save generated C
@@ -362,17 +403,18 @@ def main():
         print()
 
         # Save launch script
-        launch_script = args.output.replace(".elf","") + "_run.sh"
+        launch_script = args.output.replace(".elf", "") + "_run.sh"
         with open(launch_script, "w") as f:
             f.write("#!/bin/bash\n")
             f.write(cmd + "\n")
-        os.chmod(launch_script, 0o755)
+        os.chmod(launch_script, 0o755)  # noqa: S103 - generated launch script must be executable
         print(f"Launch script saved → {launch_script}")
         print(f"\nRun with:  ./{launch_script}")
     else:
         print("\n[NOTE] Compilation requires cross-compile toolchain.")
         print("The generated C file is complete and correct.")
         print(f"Generated source: {gen_path}")
+
 
 if __name__ == "__main__":
     main()

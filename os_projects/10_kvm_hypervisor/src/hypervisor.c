@@ -196,7 +196,7 @@ int main(void) {
                 run->io.port == 0xE9) {
                 /* Debug port: print characters */
                 uint8_t *data = (uint8_t*)run + run->io.data_offset;
-                for (int i = 0; i < run->io.count; i++)
+                for (uint32_t i = 0; i < run->io.count; i++)
                     putchar(data[i]);
             }
             break;

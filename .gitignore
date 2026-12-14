@@ -1,0 +1,20 @@
+# Build artifacts (binaries are built by CI/make, never committed)
+*.o
+tcpip_stack
+sniffer
+scheduler
+kvstore
+fs_parser
+sandbox
+detector
+hypervisor
+wasm_runtime
+container
+kvdb/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.coverage
+*.db
+SKILL.md

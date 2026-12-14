@@ -25,7 +25,6 @@
 #include <linux/seccomp.h>
 #include <linux/filter.h>
 #include <linux/audit.h>
-#include <linux/signal.h>
 
 /* ─── BPF Macros (from kernel sources) ──────────────────────── */
 #define VALIDATE_ARCHITECTURE                                           \

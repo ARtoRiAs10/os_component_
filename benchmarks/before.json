@@ -1,0 +1,6 @@
+{
+  "note": "Pre-upgrade baseline (commit 2b385ee), measured in this sandbox before any fixes: 8/10 userspace C projects built (30 warnings total); 08_seccomp_sandbox FAILED to build (linux/signal.h vs glibc sigaction conflicts); 14_container_runtime FAILED (sys/capability.h missing - Makefile also lacked -lcap); 11_wasm_runtime built but built-in demo exited 1 (wrong WASM section sizes -> no _start export); 0 tests; binaries committed to git.",
+  "build_exit": {"01": 0, "02": 0, "04": 0, "05": 0, "06": 0, "08": 2, "09": 0, "10": 0, "11": 0, "14": 2},
+  "warnings_total": 30,
+  "tests": 0
+}

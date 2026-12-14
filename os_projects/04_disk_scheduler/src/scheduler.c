@@ -30,6 +30,7 @@ static void print_header(const char *name, int n, int head) {
 }
 
 static void print_seek(int *order, int n, int head, const char *alg) {
+    (void)alg; /* label printed by caller */
     long total_seek = 0;
     int cur = head;
     printf("  Sequence: %d", cur);

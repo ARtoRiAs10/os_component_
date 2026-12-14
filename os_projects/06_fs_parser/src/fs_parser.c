@@ -19,6 +19,16 @@
 #include <stdint.h>
 #include <ctype.h>
 
+static size_t must_read(void *ptr, size_t size, size_t nmemb, FILE *f) {
+    size_t got = fread(ptr, size, nmemb, f);
+    if (got != nmemb) {
+        fprintf(stderr, "error: short read (%zu of %zu items)\n", got, nmemb);
+        exit(1);
+    }
+    return got;
+}
+
+
 /* ──────────────────────────────────────────────── FAT32 ───── */
 #pragma pack(push, 1)
 
@@ -152,7 +162,7 @@ static uint32_t fat32_next_cluster(FILE *f, FAT32_BPB *bpb, uint32_t cluster) {
     uint32_t fat_sector = bpb->reserved_sectors + (fat_offset / bpb->bytes_per_sector);
     uint32_t ent_offset = fat_offset % bpb->bytes_per_sector;
     fseek(f, (long)fat_sector * bpb->bytes_per_sector + ent_offset, SEEK_SET);
-    uint32_t val; fread(&val, 4, 1, f);
+    uint32_t val; must_read(&val, 4, 1, f);
     return val & 0x0FFFFFFF;
 }
 
@@ -167,7 +177,7 @@ static void fat32_read_cluster(FILE *f, FAT32_BPB *bpb, uint32_t cluster, uint8_
     uint32_t lba = fat32_cluster_to_lba(bpb, cluster);
     uint32_t sz  = bpb->bytes_per_sector * bpb->sectors_per_cluster;
     fseek(f, (long)lba * bpb->bytes_per_sector, SEEK_SET);
-    fread(buf, sz, 1, f);
+    must_read(buf, sz, 1, f);
 }
 
 static void fat32_print_name(FAT32_DirEntry *d) {
@@ -216,7 +226,7 @@ static void parse_fat32(const char *path) {
     if (!f) { perror("fopen fat32"); return; }
 
     FAT32_BPB bpb;
-    fread(&bpb, sizeof(bpb), 1, f);
+    must_read(&bpb, sizeof(bpb), 1, f);
 
     printf("OEM: %.8s\n", bpb.oem);
     printf("Bytes/sector: %u  Sectors/cluster: %u\n",
@@ -240,7 +250,7 @@ static void ext2_read_inode(FILE *f, uint32_t block_size, Ext2_GroupDesc *gd,
     uint32_t inode_table_block = gd->bg_inode_table;
     uint64_t offset = (uint64_t)inode_table_block * block_size + (uint64_t)idx * inode_size;
     fseek(f, (long)offset, SEEK_SET);
-    fread(out, sizeof(Ext2_Inode), 1, f);
+    must_read(out, sizeof(Ext2_Inode), 1, f);
 }
 
 static void ext2_list_dir(FILE *f, uint32_t block_size, Ext2_GroupDesc *gd,
@@ -253,7 +263,7 @@ static void ext2_list_dir(FILE *f, uint32_t block_size, Ext2_GroupDesc *gd,
     /* Read first direct block */
     if (inode.i_block[0] == 0) { free(blk); return; }
     fseek(f, (long)inode.i_block[0] * block_size, SEEK_SET);
-    fread(blk, block_size, 1, f);
+    must_read(blk, block_size, 1, f);
 
     uint32_t offset = 0;
     while (offset < block_size) {
@@ -289,7 +299,7 @@ static void parse_ext2(const char *path) {
     /* Superblock at offset 1024 */
     Ext2_SuperBlock sb;
     fseek(f, 1024, SEEK_SET);
-    fread(&sb, sizeof(sb), 1, f);
+    must_read(&sb, sizeof(sb), 1, f);
 
     if (sb.s_magic != EXT2_MAGIC) {
         printf("Not a valid Ext2 image (magic=0x%04x, expected 0x%04x)\n",
@@ -313,7 +323,7 @@ static void parse_ext2(const char *path) {
     uint32_t gd_block = (block_size == 1024) ? 2 : 1;
     Ext2_GroupDesc gd;
     fseek(f, (long)gd_block * block_size, SEEK_SET);
-    fread(&gd, sizeof(gd), 1, f);
+    must_read(&gd, sizeof(gd), 1, f);
 
     printf("Group 0: inode_table=%u  free_blocks=%u  free_inodes=%u\n\n",
            gd.bg_inode_table, gd.bg_free_blocks_count, gd.bg_free_inodes_count);

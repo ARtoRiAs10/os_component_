@@ -11,6 +11,7 @@
  */
 
 #include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -57,14 +58,28 @@ typedef struct {
 
 static KVStore db;
 
+
+/* fread that refuses silent short reads (corrupt/truncated files must not
+   be interpreted as valid data). */
+static size_t must_read(void *ptr, size_t size, size_t nmemb, FILE *f) {
+    size_t got = fread(ptr, size, nmemb, f);
+    if (got != nmemb) {
+        fprintf(stderr, "error: short read (%zu of %zu items)\n", got, nmemb);
+        exit(1);
+    }
+    return got;
+}
+
 /* ─── Utilities ──────────────────────────────────────────────── */
 static int entry_cmp(const void *a, const void *b) {
     return strcmp(((Entry*)a)->key, ((Entry*)b)->key);
 }
 
 static void make_dir(const char *path) {
-    char cmd[512]; snprintf(cmd, sizeof(cmd), "mkdir -p %s", path);
-    system(cmd);
+    /* mkdir(2) directly -- never system(): a crafted path must not be able
+       to inject shell commands (previous implementation used system()). */
+    if (mkdir(path, 0755) != 0 && errno != EEXIST)
+        perror("mkdir");
 }
 
 /* ─── WAL ────────────────────────────────────────────────────── */
@@ -99,15 +114,15 @@ static int wal_replay(void) {
 
         if (strcmp(op, "PUT") == 0 && val) {
             Entry *e = &db.mem.entries[db.mem.count];
-            strncpy(e->key, key, MAX_KEY_LEN-1);
-            strncpy(e->val, val, MAX_VAL_LEN-1);
+            snprintf(e->key, MAX_KEY_LEN, "%s", key);
+            snprintf(e->val, MAX_VAL_LEN, "%s", val);
             e->deleted = 0; e->seq = seq;
             db.mem.count++;
             replayed++;
         } else if (strcmp(op, "DEL") == 0) {
             Entry *e = &db.mem.entries[db.mem.count];
-            strncpy(e->key, key, MAX_KEY_LEN-1);
-            strncpy(e->val, TOMBSTONE, MAX_VAL_LEN-1);
+            snprintf(e->key, MAX_KEY_LEN, "%s", key);
+            snprintf(e->val, MAX_VAL_LEN, "%s", TOMBSTONE);
             e->deleted = 1; e->seq = seq;
             db.mem.count++;
             replayed++;
@@ -138,7 +153,7 @@ static int sstable_flush(void) {
     fclose(f);
 
     SSTable *sst = &db.tables[db.table_count];
-    strncpy(sst->path, path, 255);
+    snprintf(sst->path, sizeof(sst->path), "%s", path);
     sst->count = db.mem.count;
     sst->level = 0;
     db.table_count++;
@@ -148,7 +163,7 @@ static int sstable_flush(void) {
     /* Clear memtable and truncate WAL */
     memset(&db.mem, 0, sizeof(MemTable));
     lseek(db.wal_fd, 0, SEEK_SET);
-    ftruncate(db.wal_fd, 0);
+    if (ftruncate(db.wal_fd, 0) != 0) perror("ftruncate wal");
     return 0;
 }
 
@@ -162,12 +177,12 @@ static void compact(void) {
     if (!f0 || !f1) { if(f0)fclose(f0); if(f1)fclose(f1); return; }
 
     int n0, n1;
-    fread(&n0, sizeof(int), 1, f0);
-    fread(&n1, sizeof(int), 1, f1);
+    must_read(&n0, sizeof(int), 1, f0);
+    must_read(&n1, sizeof(int), 1, f1);
     Entry *e0 = malloc(n0 * sizeof(Entry));
     Entry *e1 = malloc(n1 * sizeof(Entry));
-    fread(e0, sizeof(Entry), n0, f0);
-    fread(e1, sizeof(Entry), n1, f1);
+    must_read(e0, sizeof(Entry), n0, f0);
+    must_read(e1, sizeof(Entry), n1, f1);
     fclose(f0); fclose(f1);
 
     /* Merge-sort */
@@ -211,7 +226,7 @@ static void compact(void) {
         db.tables[x-2] = db.tables[x];
     db.table_count -= 2;
     SSTable *ns = &db.tables[db.table_count++];
-    strncpy(ns->path, path, 255);
+    snprintf(ns->path, sizeof(ns->path), "%s", path);
     ns->count = out; ns->level = 1;
 
     free(e0); free(e1); free(merged);
@@ -226,7 +241,7 @@ static int kv_put(const char *key, const char *val) {
     /* Check if key already in memtable (update) */
     for (int i = 0; i < db.mem.count; i++) {
         if (strcmp(db.mem.entries[i].key, key) == 0) {
-            strncpy(db.mem.entries[i].val, val, MAX_VAL_LEN-1);
+            snprintf(db.mem.entries[i].val, MAX_VAL_LEN, "%s", val);
             db.mem.entries[i].seq = db.seq;
             db.mem.entries[i].deleted = 0;
             return 0;
@@ -239,8 +254,8 @@ static int kv_put(const char *key, const char *val) {
     }
 
     Entry *e = &db.mem.entries[db.mem.count++];
-    strncpy(e->key, key, MAX_KEY_LEN-1);
-    strncpy(e->val, val, MAX_VAL_LEN-1);
+    snprintf(e->key, MAX_KEY_LEN, "%s", key);
+    snprintf(e->val, MAX_VAL_LEN, "%s", val);
     e->deleted = 0; e->seq = db.seq;
     return 0;
 }
@@ -252,13 +267,13 @@ static int kv_delete(const char *key) {
     for (int i = 0; i < db.mem.count; i++) {
         if (strcmp(db.mem.entries[i].key, key) == 0) {
             db.mem.entries[i].deleted = 1;
-            strncpy(db.mem.entries[i].val, TOMBSTONE, MAX_VAL_LEN-1);
+            snprintf(db.mem.entries[i].val, MAX_VAL_LEN, "%s", TOMBSTONE);
             return 0;
         }
     }
     Entry *e = &db.mem.entries[db.mem.count++];
-    strncpy(e->key, key, MAX_KEY_LEN-1);
-    strncpy(e->val, TOMBSTONE, MAX_VAL_LEN-1);
+    snprintf(e->key, MAX_KEY_LEN, "%s", key);
+    snprintf(e->val, MAX_VAL_LEN, "%s", TOMBSTONE);
     e->deleted = 1; e->seq = db.seq;
     return 0;
 }
@@ -275,9 +290,9 @@ static const char *kv_get(const char *key) {
     for (int t = db.table_count-1; t >= 0; t--) {
         FILE *f = fopen(db.tables[t].path, "rb");
         if (!f) continue;
-        int n; fread(&n, sizeof(int), 1, f);
+        int n; must_read(&n, sizeof(int), 1, f);
         Entry *ents = malloc(n * sizeof(Entry));
-        fread(ents, sizeof(Entry), n, f);
+        must_read(ents, sizeof(Entry), n, f);
         fclose(f);
         /* Binary search (sorted by key) */
         int lo=0, hi=n-1;
@@ -287,7 +302,7 @@ static const char *kv_get(const char *key) {
             if (cmp == 0) {
                 static char result[MAX_VAL_LEN];
                 if (ents[mid].deleted) { free(ents); return NULL; }
-                strncpy(result, ents[mid].val, MAX_VAL_LEN-1);
+                snprintf(result, MAX_VAL_LEN, "%s", ents[mid].val);
                 free(ents); return result;
             }
             if (cmp < 0) lo = mid+1; else hi = mid-1;
@@ -309,9 +324,9 @@ static void kv_scan(const char *prefix) {
     for (int t = 0; t < db.table_count; t++) {
         FILE *f = fopen(db.tables[t].path, "rb");
         if (!f) continue;
-        int n; fread(&n, sizeof(int), 1, f);
+        int n; must_read(&n, sizeof(int), 1, f);
         for (int i = 0; i < n; i++) {
-            Entry e; fread(&e, sizeof(e), 1, f);
+            Entry e; must_read(&e, sizeof(e), 1, f);
             if (!e.deleted && strncmp(e.key, prefix, strlen(prefix)) == 0)
                 printf("  %-20s = %s  [sst %d]\n", e.key, e.val, t);
         }

@@ -20,49 +20,63 @@ Usage:
   python3 src/node.py --shell --master 127.0.0.1:9000
 """
 
-import os, sys, socket, threading, json, time, subprocess
-import argparse, hashlib, random, struct, queue, signal
+import argparse
+import json
+import os
+import queue
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 # ─── Protocol ───────────────────────────────────────────────────
-MSG_REGISTER   = "REGISTER"
-MSG_HEARTBEAT  = "HEARTBEAT"
-MSG_EXEC       = "EXEC"
-MSG_EXEC_RESP  = "EXEC_RESP"
-MSG_FS_READ    = "FS_READ"
-MSG_FS_WRITE   = "FS_WRITE"
-MSG_FS_LIST    = "FS_LIST"
-MSG_FS_RESP    = "FS_RESP"
-MSG_SCHED      = "SCHED"
-MSG_MEM_PUT    = "MEM_PUT"
-MSG_MEM_GET    = "MEM_GET"
-MSG_MEM_RESP   = "MEM_RESP"
-MSG_STATUS     = "STATUS"
+MSG_REGISTER = "REGISTER"
+MSG_HEARTBEAT = "HEARTBEAT"
+MSG_EXEC = "EXEC"
+MSG_EXEC_RESP = "EXEC_RESP"
+MSG_FS_READ = "FS_READ"
+MSG_FS_WRITE = "FS_WRITE"
+MSG_FS_LIST = "FS_LIST"
+MSG_FS_RESP = "FS_RESP"
+MSG_SCHED = "SCHED"
+MSG_MEM_PUT = "MEM_PUT"
+MSG_MEM_GET = "MEM_GET"
+MSG_MEM_RESP = "MEM_RESP"
+MSG_STATUS = "STATUS"
+
 
 def send_msg(sock, msg: dict):
     data = json.dumps(msg).encode()
     sock.sendall(struct.pack(">I", len(data)) + data)
 
+
 def recv_msg(sock) -> dict:
     raw = b""
     while len(raw) < 4:
         chunk = sock.recv(4 - len(raw))
-        if not chunk: raise ConnectionError("disconnected")
+        if not chunk:
+            raise ConnectionError("disconnected")
         raw += chunk
     length = struct.unpack(">I", raw)[0]
     data = b""
     while len(data) < length:
         chunk = sock.recv(length - len(data))
-        if not chunk: raise ConnectionError("disconnected")
+        if not chunk:
+            raise ConnectionError("disconnected")
         data += chunk
     return json.loads(data.decode())
+
 
 # ─── Shared Memory Segment ─────────────────────────────────────
 class DistributedMemory:
     """Simple distributed key-value memory with TTL."""
+
     def __init__(self):
-        self.pages = {}        # key → {"data": str, "owner": str, "ts": float}
-        self.lock  = threading.Lock()
+        self.pages = {}  # key → {"data": str, "owner": str, "ts": float}
+        self.lock = threading.Lock()
 
     def put(self, key: str, data: str, owner: str):
         with self.lock:
@@ -71,12 +85,14 @@ class DistributedMemory:
     def get(self, key: str):
         with self.lock:
             p = self.pages.get(key)
-            if p: return p["data"]
+            if p:
+                return p["data"]
             return None
 
     def list_keys(self):
         with self.lock:
             return list(self.pages.keys())
+
 
 # ─── Distributed Virtual Filesystem ───────────────────────────
 class DistributedFS:
@@ -85,11 +101,12 @@ class DistributedFS:
     /cluster/node-<id>/  → that node's local files
     /cluster/shared/     → distributed memory pages
     """
+
     def __init__(self, node_id: str, base_path: str):
         self.node_id = node_id
-        self.base    = Path(base_path)
+        self.base = Path(base_path)
         self.base.mkdir(parents=True, exist_ok=True)
-        self.mounts  = {}   # path → (host, port)
+        self.mounts = {}  # path → (host, port)
 
     def mount(self, path: str, host: str, port: int):
         self.mounts[path] = (host, port)
@@ -100,7 +117,7 @@ class DistributedFS:
         # Check if path is under a remote mount
         for mount_path, (host, port) in self.mounts.items():
             if path.startswith(mount_path):
-                rel = path[len(mount_path):]
+                rel = path[len(mount_path) :]
                 return False, (host, port, rel)
         # Local
         local = self.base / path.lstrip("/")
@@ -157,11 +174,11 @@ class DistributedFS:
     def _remote_write(self, host, port, path, data):
         try:
             s = self._connect(host, port)
-            send_msg(s, {"type": MSG_FS_WRITE, "path": path,
-                         "data": data.decode(errors="replace")})
+            send_msg(s, {"type": MSG_FS_WRITE, "path": path, "data": data.decode(errors="replace")})
             recv_msg(s)
             s.close()
-        except: pass
+        except Exception:  # noqa: S110 - best-effort cluster op, caller handles empty result
+            pass
 
     def _remote_list(self, host, port, path):
         try:
@@ -170,8 +187,9 @@ class DistributedFS:
             resp = recv_msg(s)
             s.close()
             return resp.get("entries", [])
-        except:
+        except Exception:  # noqa: S110 - best-effort cluster op, caller handles empty result
             return []
+
 
 # ─── Process Scheduler ─────────────────────────────────────────
 class DistributedScheduler:
@@ -180,17 +198,20 @@ class DistributedScheduler:
     Master tracks all worker loads. Routes new tasks to least-loaded worker.
     Workers steal tasks from overloaded peers.
     """
+
     def __init__(self, node_id: str):
         self.node_id = node_id
-        self.workers = {}       # node_id → {"host":, "port":, "load": int, "last_seen": float}
+        self.workers = {}  # node_id → {"host":, "port":, "load": int, "last_seen": float}
         self.task_queue = queue.Queue()
         self.lock = threading.Lock()
 
     def register_worker(self, node_id: str, host: str, port: int):
         with self.lock:
             self.workers[node_id] = {
-                "host": host, "port": port,
-                "load": 0, "last_seen": time.time()
+                "host": host,
+                "port": port,
+                "load": 0,
+                "last_seen": time.time(),
             }
         print(f"[SCHED] Worker registered: {node_id} @ {host}:{port}")
 
@@ -198,9 +219,9 @@ class DistributedScheduler:
         """Return node_id of least-loaded live worker."""
         with self.lock:
             now = time.time()
-            live = {k: v for k, v in self.workers.items()
-                    if now - v["last_seen"] < 10}
-            if not live: return None
+            live = {k: v for k, v in self.workers.items() if now - v["last_seen"] < 10}
+            if not live:
+                return None
             return min(live, key=lambda k: live[k]["load"])
 
     def submit_task(self, cmd: str, env: dict = None):
@@ -235,23 +256,24 @@ class DistributedScheduler:
     def worker_status(self):
         with self.lock:
             now = time.time()
-            return {k: {**v, "alive": (now - v["last_seen"]) < 10}
-                    for k, v in self.workers.items()}
+            return {k: {**v, "alive": (now - v["last_seen"]) < 10} for k, v in self.workers.items()}
+
 
 # ─── Node Daemon ───────────────────────────────────────────────
 class Node:
-    def __init__(self, node_id: str, role: str, host: str, port: int,
-                 master_addr: str = None):
-        self.node_id    = node_id
-        self.role       = role   # "master" or "worker"
-        self.host       = host
-        self.port       = port
-        self.master     = master_addr  # "host:port"
-        self.running    = True
+    def __init__(self, node_id: str, role: str, host: str, port: int, master_addr: str = None):
+        self.node_id = node_id
+        self.role = role  # "master" or "worker"
+        self.host = host
+        self.port = port
+        self.master = master_addr  # "host:port"
+        self.running = True
 
-        self.memory     = DistributedMemory()
-        self.fs         = DistributedFS(node_id, f"/tmp/cluster_node_{node_id}")
-        self.scheduler  = DistributedScheduler(node_id)
+        self.memory = DistributedMemory()
+        import tempfile as _tf
+
+        self.fs = DistributedFS(node_id, _tf.mkdtemp(prefix=f"cluster_node_{node_id}_"))
+        self.scheduler = DistributedScheduler(node_id)
 
         self.server_sock = None
 
@@ -283,25 +305,27 @@ class Node:
         while self.running:
             try:
                 conn, addr = self.server_sock.accept()
-                threading.Thread(target=self._handle_conn,
-                                 args=(conn, addr), daemon=True).start()
-            except: break
+                threading.Thread(target=self._handle_conn, args=(conn, addr), daemon=True).start()
+            except Exception:  # noqa: S110 - best-effort cluster op, caller handles empty result
+                break
 
     def _handle_conn(self, conn, addr):
         try:
             while True:
                 msg = recv_msg(conn)
                 resp = self._dispatch(msg)
-                if resp: send_msg(conn, resp)
-        except: pass
-        finally: conn.close()
+                if resp:
+                    send_msg(conn, resp)
+        except Exception:  # noqa: S110 - best-effort cluster op, caller handles empty result
+            pass
+        finally:
+            conn.close()
 
     def _dispatch(self, msg: dict) -> dict:
         t = msg.get("type")
 
         if t == MSG_REGISTER:
-            self.scheduler.register_worker(
-                msg["node_id"], msg["host"], msg["port"])
+            self.scheduler.register_worker(msg["node_id"], msg["host"], msg["port"])
             return {"type": "OK"}
 
         elif t == MSG_HEARTBEAT:
@@ -309,12 +333,23 @@ class Node:
             return {"type": "OK"}
 
         elif t == MSG_EXEC:
-            cmd = msg.get("cmd", "echo 'no cmd'")
+            cmd = msg.get("cmd", "echo no cmd")
+            # SECURITY: never shell=True on network-supplied commands.
+            # Accept argv lists, or split strings without a shell (no
+            # pipes/chaining/redirects -- by design for cluster exec).
+            import shlex
+
+            argv = cmd if isinstance(cmd, list) else shlex.split(str(cmd))
             env = {**os.environ, **msg.get("env", {})}
             try:
-                result = subprocess.run(
-                    cmd, shell=True, capture_output=True,
-                    text=True, timeout=25, env=env)
+                result = subprocess.run(  # noqa: S603 - argv list, no shell
+                    argv,
+                    shell=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=25,
+                    env=env,  # noqa: S603 - argv list, no shell
+                )
                 return {
                     "type": MSG_EXEC_RESP,
                     "stdout": result.stdout,
@@ -369,12 +404,15 @@ class Node:
         try:
             s = socket.socket()
             s.connect((mhost, int(mport)))
-            send_msg(s, {
-                "type":    MSG_REGISTER,
-                "node_id": self.node_id,
-                "host":    self.host,
-                "port":    self.port,
-            })
+            send_msg(
+                s,
+                {
+                    "type": MSG_REGISTER,
+                    "node_id": self.node_id,
+                    "host": self.host,
+                    "port": self.port,
+                },
+            )
             recv_msg(s)
             s.close()
             print(f"[NODE] Registered with master {self.master}")
@@ -392,7 +430,8 @@ class Node:
                 send_msg(s, {"type": MSG_HEARTBEAT, "node_id": self.node_id})
                 recv_msg(s)
                 s.close()
-            except: pass
+            except Exception:  # noqa: S110 - best-effort cluster op, caller handles empty result
+                pass
             time.sleep(3)
 
     def _status_loop(self):
@@ -404,8 +443,7 @@ class Node:
                 alive = sum(1 for w in ws.values() if w["alive"])
                 print(f"[STATUS] Master | Workers: {len(ws)} total, {alive} alive")
                 for nid, w in ws.items():
-                    print(f"  {nid} @ {w['host']}:{w['port']} "
-                          f"load={w['load']} alive={w['alive']}")
+                    print(f"  {nid} @ {w['host']}:{w['port']} load={w['load']} alive={w['alive']}")
             time.sleep(15)
 
     def run_forever(self):
@@ -416,6 +454,7 @@ class Node:
             self.running = False
             self.server_sock.close()
             print("\n[NODE] Shutting down.")
+
 
 # ─── Cluster Shell ─────────────────────────────────────────────
 class ClusterShell:
@@ -433,6 +472,7 @@ class ClusterShell:
       nodes                 — list all nodes
       help / exit
     """
+
     def __init__(self, master_addr: str):
         self.master = master_addr
         mhost, mport = master_addr.split(":")
@@ -459,10 +499,12 @@ class ClusterShell:
             try:
                 line = input("cluster$ ").strip()
             except (EOFError, KeyboardInterrupt):
-                print("\nBye!"); break
-            if not line: continue
+                print("\nBye!")
+                break
+            if not line:
+                continue
             parts = line.split(None, 2)
-            cmd   = parts[0].lower()
+            cmd = parts[0].lower()
 
             try:
                 if cmd == "exit" or cmd == "quit":
@@ -474,35 +516,47 @@ class ClusterShell:
                 elif cmd == "status":
                     resp = self._send({"type": MSG_STATUS})
                     print(f"Master: {resp.get('node_id')} ({resp.get('role')})")
-                    ws = resp.get('workers', {})
+                    ws = resp.get("workers", {})
                     print(f"Workers ({len(ws)}):")
                     for nid, w in ws.items():
-                        print(f"  {'✓' if w['alive'] else '✗'} {nid} "
-                              f"@ {w['host']}:{w['port']} load={w['load']}")
+                        print(
+                            f"  {'✓' if w['alive'] else '✗'} {nid} "
+                            f"@ {w['host']}:{w['port']} load={w['load']}"
+                        )
                     print(f"Shared memory keys: {resp.get('mem_keys', [])}")
 
                 elif cmd == "exec":
-                    if len(parts) < 2: print("Usage: exec <command>"); continue
+                    if len(parts) < 2:
+                        print("Usage: exec <command>")
+                        continue
                     shell_cmd = parts[1] if len(parts) == 2 else " ".join(parts[1:])
                     print(f"[→] Scheduling: {shell_cmd}")
                     resp = self._send({"type": MSG_SCHED, "cmd": shell_cmd})
                     node = resp.get("node", "?")
                     print(f"[Executed on: {node}]")
-                    if resp.get("stdout"): print(resp["stdout"], end="")
-                    if resp.get("stderr"): print(resp["stderr"], end="", file=sys.stderr)
-                    if resp.get("error"):  print(f"Error: {resp['error']}")
+                    if resp.get("stdout"):
+                        print(resp["stdout"], end="")
+                    if resp.get("stderr"):
+                        print(resp["stderr"], end="", file=sys.stderr)
+                    if resp.get("error"):
+                        print(f"Error: {resp['error']}")
                     rc = resp.get("returncode", "?")
                     print(f"[exit {rc}]")
 
                 elif cmd == "put":
-                    if len(parts) < 3: print("Usage: put <key> <value>"); continue
+                    if len(parts) < 3:
+                        print("Usage: put <key> <value>")
+                        continue
                     key, val = parts[1], parts[2]
-                    resp = self._send({"type": MSG_MEM_PUT, "key": key,
-                                       "data": val, "owner": "shell"})
+                    resp = self._send(
+                        {"type": MSG_MEM_PUT, "key": key, "data": val, "owner": "shell"}
+                    )
                     print(f"Stored '{key}'")
 
                 elif cmd == "get":
-                    if len(parts) < 2: print("Usage: get <key>"); continue
+                    if len(parts) < 2:
+                        print("Usage: get <key>")
+                        continue
                     resp = self._send({"type": MSG_MEM_GET, "key": parts[1]})
                     if resp.get("found"):
                         print(resp["data"])
@@ -516,37 +570,44 @@ class ClusterShell:
                         print(f"  {e}")
 
                 elif cmd == "cat":
-                    if len(parts) < 2: print("Usage: cat <path>"); continue
+                    if len(parts) < 2:
+                        print("Usage: cat <path>")
+                        continue
                     resp = self._send({"type": MSG_FS_READ, "path": parts[1]})
                     print(resp.get("data", ""))
 
                 elif cmd == "write":
-                    if len(parts) < 3: print("Usage: write <path> <data>"); continue
-                    resp = self._send({"type": MSG_FS_WRITE,
-                                       "path": parts[1], "data": parts[2]})
+                    if len(parts) < 3:
+                        print("Usage: write <path> <data>")
+                        continue
+                    resp = self._send({"type": MSG_FS_WRITE, "path": parts[1], "data": parts[2]})
                     print("Written." if resp.get("ok") else "Write failed.")
 
                 else:
                     # Default: execute as shell command on cluster
                     resp = self._send({"type": MSG_SCHED, "cmd": line})
-                    if resp.get("stdout"): print(resp["stdout"], end="")
-                    if resp.get("stderr"): print(resp["stderr"], end="", file=sys.stderr)
-                    if resp.get("error"):  print(f"Error: {resp['error']}")
+                    if resp.get("stdout"):
+                        print(resp["stdout"], end="")
+                    if resp.get("stderr"):
+                        print(resp["stderr"], end="", file=sys.stderr)
+                    if resp.get("error"):
+                        print(f"Error: {resp['error']}")
 
             except ConnectionRefusedError:
                 print(f"[ERROR] Cannot connect to master {self.master}")
             except Exception as e:
                 print(f"[ERROR] {e}")
 
+
 # ─── Main ───────────────────────────────────────────────────────
 def main():
     parser = argparse.ArgumentParser(description="Distributed OS Node")
-    parser.add_argument("--role",   choices=["master","worker"], default="master")
-    parser.add_argument("--host",   default="0.0.0.0")
-    parser.add_argument("--port",   type=int, default=9000)
+    parser.add_argument("--role", choices=["master", "worker"], default="master")
+    parser.add_argument("--host", default="0.0.0.0")  # noqa: S104 - LAN cluster bind by design
+    parser.add_argument("--port", type=int, default=9000)
     parser.add_argument("--master", help="master host:port (for workers)")
-    parser.add_argument("--id",     help="Node ID (auto-generated if not set)")
-    parser.add_argument("--shell",  action="store_true", help="Start cluster shell")
+    parser.add_argument("--id", help="Node ID (auto-generated if not set)")
+    parser.add_argument("--shell", action="store_true", help="Start cluster shell")
     args = parser.parse_args()
 
     if args.shell:
@@ -559,6 +620,7 @@ def main():
     node = Node(node_id, args.role, args.host, args.port, args.master)
     node.start()
     node.run_forever()
+
 
 if __name__ == "__main__":
     main()

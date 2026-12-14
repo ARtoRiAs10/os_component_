@@ -1,0 +1,19 @@
+{
+  "builds": {
+    "01_tcp_ip_stack": 210.01,
+    "02_packet_sniffer": 168.66,
+    "04_disk_scheduler": 195.04,
+    "05_kv_storage_engine": 223.76,
+    "06_fs_parser": 181.43,
+    "08_seccomp_sandbox": 109.62,
+    "09_rootkit_detector": 161.2,
+    "10_kvm_hypervisor": 114.59,
+    "11_wasm_runtime": 469.98,
+    "14_container_runtime": 156.21
+  },
+  "demos_ms": {
+    "04_disk_scheduler": 0.97,
+    "05_kv_storage_engine": 7.16,
+    "11_wasm_runtime": 1.04
+  }
+}

@@ -149,7 +149,7 @@ static void send_arp_reply(int fd, uint8_t *src_mac, uint32_t src_ip, uint32_t d
     memcpy(arp->tha, src_mac, ETH_ALEN);
     arp->tpa = htonl(src_ip);
 
-    write(fd, pkt, sizeof(pkt));
+    if (write(fd, pkt, sizeof(pkt)) < 0) perror("write arp reply");
     printf("[ARP] Sent reply: IP "); print_ip(dst_ip); printf(" is at MAC");
     for(int i=0;i<ETH_ALEN;i++) printf(":%02x",OUR_MAC[i]);
     printf("\n");
@@ -196,7 +196,7 @@ static void send_icmp_reply(int fd, IpHdr *req_ip, IcmpHdr *req_icmp, uint8_t *p
     memcpy(icmp+1, payload, plen);
     icmp->check = checksum(icmp, sizeof(IcmpHdr)+plen);
 
-    write(fd, pkt, total);
+    if (write(fd, pkt, total) < 0) perror("write packet");
     printf("[ICMP] Echo reply → "); print_ip(ntohl(req_ip->saddr)); printf("\n");
 }
 
@@ -244,7 +244,7 @@ static void send_tcp(int fd, uint32_t dst_ip, uint16_t sport, uint16_t dport,
     if (data && dlen) memcpy(tcp+1, data, dlen);
     tcp->check=tcp_checksum(ip,tcp,sizeof(TcpHdr)+dlen);
 
-    write(fd, pkt, total);
+    if (write(fd, pkt, total) < 0) perror("write packet");
 }
 
 static void handle_tcp(int fd, IpHdr *ip, TcpHdr *tcp) {

@@ -1,0 +1,5 @@
+pytest>=9.2.0
+pytest-bdd>=9.0.1
+ruff>=0.17.7
+bandit>=1.9.4
+pip-audit>=2.10.1
