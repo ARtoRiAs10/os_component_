@@ -25,6 +25,16 @@
 #include <assert.h>
 #include <errno.h>
 
+static size_t must_read(void *ptr, size_t size, size_t nmemb, FILE *f) {
+    size_t got = fread(ptr, size, nmemb, f);
+    if (got != nmemb) {
+        fprintf(stderr, "error: short read (%zu of %zu items)\n", got, nmemb);
+        exit(1);
+    }
+    return got;
+}
+
+
 /* ─── Limits ─────────────────────────────────────────────────── */
 #define MAX_TYPES       64
 #define MAX_FUNCS       256
@@ -258,7 +268,7 @@ static int32_t wasi_fd_read(WasmModule *m, int32_t fd, int32_t iovs_ptr,
         int32_t base = *(int32_t*)(m->memory + iovs_ptr + i*8);
         int32_t len  = *(int32_t*)(m->memory + iovs_ptr + i*8 + 4);
         if (fd == 0) {
-            int n = (int)fread(m->memory + base, 1, len, stdin);
+            int n = (int)must_read(m->memory + base, 1, len, stdin);
             total += n;
         }
     }
@@ -696,7 +706,7 @@ static int load_file(WasmModule *m, const char *path) {
     m->size = (uint32_t)ftell(f);
     fseek(f, 0, SEEK_SET);
     m->bytes = malloc(m->size);
-    fread(m->bytes, 1, m->size, f);
+    must_read(m->bytes, 1, m->size, f);
     fclose(f);
     return 0;
 }
@@ -722,12 +732,12 @@ static uint8_t builtin_wasm[] = {
     0x00,0x61,0x73,0x6d, /* magic */
     0x01,0x00,0x00,0x00, /* version 1 */
     /* type section */
-    0x01,0x0d,           /* section 1, size 13 */
+    0x01,0x0c,           /* section 1, size 12 (was 13: off-by-one desynced the parser) */
     0x02,                /* 2 types */
     0x60,0x04,0x7f,0x7f,0x7f,0x7f,0x01,0x7f,  /* (i32 i32 i32 i32)->i32 */
     0x60,0x00,0x00,      /* () -> () */
     /* import section */
-    0x02,0x27,           /* section 2, size 39 */
+    0x02,0x22,           /* section 2, size 34 (was 39) */
     0x01,                /* 1 import */
     0x15,                /* mod len 21 */
     'w','a','s','i','_','s','n','a','p','s','h','o','t','_','p','r','e','v','i','e','w','1',
@@ -748,9 +758,9 @@ static uint8_t builtin_wasm[] = {
     '_','s','t','a','r','t',
     0x00,0x01,           /* kind=func, index 1 (func 0 is import) */
     /* code section */
-    0x0a,0x27,           /* section 10, size 39 */
+    0x0a,0x1d,           /* section 10, size 29 (was 39) */
     0x01,                /* 1 body */
-    0x25,                /* body size 37 */
+    0x1b,                /* body size 27 (was 37) */
     0x00,                /* 0 locals */
     /* i32.store(32, 0) — iovec ptr */
     0x41,0x20,           /* i32.const 32 */
@@ -769,7 +779,7 @@ static uint8_t builtin_wasm[] = {
     0x1a,                /* drop */
     0x0b,                /* end */
     /* data section */
-    0x0b,0x17,           /* section 11, size 23 */
+    0x0b,0x19,           /* section 11, size 25 (was 23) */
     0x01,                /* 1 segment */
     0x00,                /* mem 0 */
     0x41,0x00,0x0b,      /* i32.const 0, end */

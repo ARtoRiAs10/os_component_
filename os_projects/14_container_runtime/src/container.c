@@ -49,7 +49,7 @@ static void cg_write(const char *subsystem, const char *file, const char *val) {
              CGROUP_BASE, subsystem, CGROUP_NAME, file);
     int fd = open(path, O_WRONLY);
     if (fd < 0) return; /* cgroup may not exist */
-    write(fd, val, strlen(val));
+    if (write(fd, val, strlen(val)) < 0) perror("cgroup write");
     close(fd);
 }
 
@@ -113,7 +113,7 @@ static int container_main(void *arg) {
     /* Wait for parent to set up cgroups and uid/gid maps */
     char sync;
     close(c->pipe_fd[1]);
-    read(c->pipe_fd[0], &sync, 1);
+    if (read(c->pipe_fd[0], &sync, 1) != 1) return 1; /* parent sync failed */
     close(c->pipe_fd[0]);
 
     /* ── Set hostname ── */
@@ -131,16 +131,19 @@ static int container_main(void *arg) {
     mkdir(dev_path,  0755);
 
     /* Bind-mount host /dev into container */
-    if (mount("/dev", dev_path, NULL, MS_BIND | MS_REC, NULL) < 0)
-        ; /* ignore — may already be set up */
+    if (mount("/dev", dev_path, NULL, MS_BIND | MS_REC, NULL) < 0) {
+        /* ignore — may already be set up */
+    }
 
     /* Mount proc */
-    if (mount("proc", proc_path, "proc", MS_NOSUID | MS_NOEXEC | MS_NODEV, NULL) < 0)
-        ; /* ignore if already mounted */
+    if (mount("proc", proc_path, "proc", MS_NOSUID | MS_NOEXEC | MS_NODEV, NULL) < 0) {
+        /* ignore if already mounted */
+    }
 
     /* Mount sysfs */
-    if (mount("sysfs", sys_path, "sysfs", MS_NOSUID | MS_NOEXEC | MS_NODEV, NULL) < 0)
-        ;
+    if (mount("sysfs", sys_path, "sysfs", MS_NOSUID | MS_NOEXEC | MS_NODEV, NULL) < 0) {
+        /* ignore if already mounted */
+    }
 
     /* ── Pivot root / chroot ── */
     if (chroot(c->rootfs) < 0) {
@@ -168,17 +171,17 @@ static void write_uid_map(pid_t pid) {
     snprintf(path, sizeof(path), "/proc/%d/uid_map", pid);
     snprintf(map,  sizeof(map),  "0 %d 1\n", getuid());
     int fd = open(path, O_WRONLY);
-    if (fd >= 0) { write(fd, map, strlen(map)); close(fd); }
+    if (fd >= 0) { if (write(fd, map, strlen(map)) < 0) perror("uid/gid map write"); close(fd); }
 
     /* deny_setgroups */
     snprintf(path, sizeof(path), "/proc/%d/setgroups", pid);
     fd = open(path, O_WRONLY);
-    if (fd >= 0) { write(fd, "deny\n", 5); close(fd); }
+    if (fd >= 0) { if (write(fd, "deny\n", 5) < 0) perror("setgroups write"); close(fd); }
 
     snprintf(path, sizeof(path), "/proc/%d/gid_map", pid);
     snprintf(map,  sizeof(map),  "0 %d 1\n", getgid());
     fd = open(path, O_WRONLY);
-    if (fd >= 0) { write(fd, map, strlen(map)); close(fd); }
+    if (fd >= 0) { if (write(fd, map, strlen(map)) < 0) perror("uid/gid map write"); close(fd); }
 }
 
 /* ─── Usage ──────────────────────────────────────────────────── */
@@ -253,7 +256,7 @@ int main(int argc, char *argv[]) {
 
     /* Sync pipe: parent signals child after cgroup setup */
     int pipe_fd[2];
-    pipe(pipe_fd);
+    if (pipe(pipe_fd) != 0) { perror("pipe"); return 1; }
 
     ContainerArgs cargs = {
         .rootfs   = rootfs,
@@ -298,7 +301,7 @@ int main(int argc, char *argv[]) {
 
     /* Signal child to proceed */
     close(pipe_fd[0]);
-    write(pipe_fd[1], "go", 2);
+    if (write(pipe_fd[1], "go", 2) != 2) perror("sync write");
     close(pipe_fd[1]);
 
     /* Wait for container to exit */

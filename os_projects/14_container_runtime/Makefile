@@ -1,11 +1,11 @@
 CC=gcc
-CFLAGS=-Wall -Wextra -O2
+CFLAGS=-Wall -Wextra -Werror -O2 -D_FORTIFY_SOURCE=2 -fstack-protector-strong
 TARGET=container
 
 all: $(TARGET)
 
 $(TARGET): src/container.c
-	$(CC) $(CFLAGS) -o $@ $<
+	$(CC) $(CFLAGS) -o $@ $< -lcap
 
 rootfs:
 	bash scripts/make_rootfs.sh /tmp/myroot
