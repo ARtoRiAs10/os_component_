@@ -75,3 +75,20 @@ def test_python_projects_help(project, script):
     # fw_ctl prints usage manually and exits 1; argparse tools exit 0.
     assert proc.returncode in (0, 1)
     assert "usage" in (proc.stdout + proc.stderr).lower()
+
+
+def test_streamlit_playground_algorithms():
+    """The playground's scheduler functions match hand-computed orders."""
+    import importlib.util
+
+    streamlit = pytest.importorskip("streamlit")  # noqa: F841
+    spec = importlib.util.spec_from_file_location(
+        "playground", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "streamlit_app.py")
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    reqs = [98, 183, 37, 122, 14, 124, 65, 67]
+    assert mod.fcfs(reqs, 53) == reqs
+    assert mod.sstf(reqs, 53) == [65, 67, 37, 14, 98, 122, 124, 183]
+    assert mod._seek(mod.fcfs(reqs, 53), 53) == 640
+    assert mod._seek(mod.sstf(reqs, 53), 53) == 236
