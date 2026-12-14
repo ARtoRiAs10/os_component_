@@ -1,6 +1,6 @@
 # Build environment for all userspace C projects (kernel/eBPF targets need
 # host headers/privileges and are excluded -- see docs/deployment.md).
-FROM ubuntu:24.04 AS builder
+FROM ubuntu:26.04 AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential gcc clang libpcap-dev libcap-dev python3 dosfstools e2fsprogs \
     && rm -rf /var/lib/apt/lists/*
